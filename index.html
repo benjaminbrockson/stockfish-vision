@@ -38,9 +38,14 @@ a{color:#111111}
   <p class="note">The most reliable way to send a position is FEN. A screenshot can be attached for reference, but this version does not automatically read pieces from the image yet.</p>
   <label for="fen">Paste FEN</label>
   <textarea id="fen" spellcheck="false" placeholder="Example: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1">rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1</textarea>
-  <label for="shot">Optional screenshot (preview only)</label>
-  <input id="shot" type="file" accept="image/*">
-  <img id="preview" alt="Uploaded chess screenshot preview">
+  <label for="shot">Take a photo of your chessboard</label>
+  <input id="shot" type="file" accept="image/*" capture="environment">
+  <p class="note">On your iPhone, this should open the rear camera. Hold it directly above the board, keep the board square and flat in the frame, and include all 64 squares. Strongly angled photos may not scan correctly.</p>
+  <img id="preview" alt="Chessboard photo preview">
+  <label for="turn">Whose turn is it?</label>
+  <select id="turn"><option value="w">White to move</option><option value="b">Black to move</option></select>
+  <button id="recognize" class="secondary">Recognize pieces from photo</button>
+  <p id="visionStatus" class="note" aria-live="polite">Choose or take a board photo to identify the pieces. Recognition runs on your device; the image is not uploaded.</p>
   <p class="note"><b>Chess.com:</b> open the game's Share menu, choose PGN, and copy the FEN shown above the PGN. <a href="https://support.chess.com/en/articles/8598397-what-are-pgn-fen" target="_blank" rel="noopener">Chess.com FEN instructions</a>.</p>
   <p class="note"><b>Lichess:</b> open the position in Analysis and use the FEN export/copy option, then paste it above.</p>
 </section>
@@ -87,12 +92,52 @@ const analyzeBtn=document.getElementById('analyze');
 const speakBtn=document.getElementById('speak');
 let worker=null, engineReady=false, pendingFen='', bestMoveText='', bestMoveUci='';
 
+let boardRecognizer=null;
+const visionStatus=document.getElementById('visionStatus');
 document.getElementById('shot').addEventListener('change',e=>{
   const file=e.target.files&&e.target.files[0];
   const img=document.getElementById('preview');
   if(!file){img.style.display='none';return;}
-  if(!file.type.startsWith('image/')){statusEl.textContent='Please choose an image file.';return;}
+  if(!file.type.startsWith('image/')){visionStatus.textContent='Please choose an image file.';return;}
   img.src=URL.createObjectURL(file);img.style.display='block';
+  visionStatus.textContent='Photo ready. Tap Recognize pieces from photo.';
+});
+document.getElementById('recognize').addEventListener('click',async()=>{
+  const file=document.getElementById('shot').files&&document.getElementById('shot').files[0];
+  if(!file){visionStatus.textContent='First take a photo or choose an existing board image.';return;}
+  const btn=document.getElementById('recognize');
+  btn.disabled=true;
+  visionStatus.textContent='Loading the on-device chess recognition model… The first scan may take a little while.';
+  try{
+    const api=window.StockfishVisionVision;
+    if(!api)throw new Error('The recognition files are not deployed yet. Wait for the GitHub build to finish, then refresh this page.');
+    if(!boardRecognizer){
+      boardRecognizer=api.createRecognizer({
+        modelUrl:new URL('./vision/chess-tiles-v2.onnx',document.baseURI).href,
+        wasmPaths:new URL('./ort/',document.baseURI).href
+      });
+    }
+    const result=await boardRecognizer.recognize(file);
+    if(!result){
+      visionStatus.textContent='I could not find a clear, straight-on chessboard in that photo. Retake it directly above the board with all 64 squares visible.';
+      return;
+    }
+    if(!result.reliable){
+      visionStatus.textContent='I found the board, but one or more squares are uncertain. I did not load a possibly incorrect position. Retake the photo with better light and a straight overhead view.';
+      return;
+    }
+    const resolved=api.resolveOrientation(result.placement);
+    const fen=api.placementToFen(resolved.placement,document.getElementById('turn').value);
+    fenEl.value=fen;
+    answerEl.textContent='';
+    bestMoveText='';bestMoveUci='';speakBtn.disabled=true;
+    visionStatus.textContent='Board recognized ('+Math.round(result.meanConfidence*100)+'% average confidence). Check the FEN above carefully, then tap Analyze position.';
+    statusEl.textContent='Position loaded from board photo. Ready to analyze.';
+  }catch(err){
+    visionStatus.textContent='Recognition could not run: '+(err&&err.message?err.message:String(err));
+  }finally{
+    btn.disabled=false;
+  }
 });
 
 function validFen(fen){
