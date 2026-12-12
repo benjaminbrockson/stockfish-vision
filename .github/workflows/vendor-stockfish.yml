@@ -34,5 +34,6 @@ jobs:
             echo "Engine files are already current."
           else
             git commit -m "Vendor Stockfish browser engine"
-            git push
+            git pull --rebase origin main
+          git push
           fi
