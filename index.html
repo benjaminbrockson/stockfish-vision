@@ -137,7 +137,7 @@ function startEngine(){
   if(worker)return;
   statusEl.textContent='Loading Stockfish engine…';
   try{
-    worker=new Worker('./engine-worker.js');
+    worker=new Worker('https://cdn.jsdelivr.net/npm/stockfish@19.0.2/bin/stockfish-19-lite-single.js');
     worker.onmessage=e=>{
       const line=String(e.data||'');
       if(line==='uciok'){worker.postMessage('isready');return;}
