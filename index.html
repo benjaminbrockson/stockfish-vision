@@ -137,8 +137,8 @@ function startEngine(){
   if(worker)return;
   statusEl.textContent='Loading Stockfish engine…';
   try{
-    // Load the same-origin worker shim; it imports the matching Stockfish JS/WASM from the CDN.
-    worker=new Worker('./engine-worker.js');
+    // Load the self-hosted Stockfish worker and its matching WASM from this GitHub Pages site.
+    worker=new Worker('./stockfish/stockfish-19-lite-single.js');
     worker.onmessage=e=>{
       const line=String(e.data||'');
       if(line.startsWith('error ')){
