@@ -141,6 +141,12 @@ function startEngine(){
     worker=new Worker('./engine-worker.js');
     worker.onmessage=e=>{
       const line=String(e.data||'');
+      if(line.startsWith('error ')){
+        statusEl.textContent='Stockfish could not download: '+line.slice(6)+' Please refresh and try again.';
+        analyzeBtn.disabled=false;
+        worker=null;engineReady=false;
+        return;
+      }
       if(line==='uciok'){worker.postMessage('isready');return;}
       if(line==='readyok'){
         engineReady=true;
