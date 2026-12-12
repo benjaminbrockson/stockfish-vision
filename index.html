@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<title>Stockfish Vision</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,-apple-system,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:#111827;color:#f9fafb;padding:18px}
+main{max-width:760px;margin:auto}
+h1{font-size:1.8rem;margin:0 0 5px}
+.sub,.muted{color:#cbd5e1}
+.panel{background:#1f2937;border:1px solid #374151;border-radius:16px;padding:16px;margin:14px 0}
+label{display:block;font-weight:650;margin:12px 0 6px}
+input,textarea,select{width:100%;border:1px solid #64748b;border-radius:10px;background:#0f172a;color:#f8fafc;padding:12px;font:inherit}
+textarea{min-height:92px;resize:vertical}
+button{border:0;border-radius:11px;padding:13px 16px;margin:9px 8px 0 0;background:#2563eb;color:white;font-size:1rem;font-weight:700}
+button.secondary{background:#475569}
+button:disabled{opacity:.5}
+.note{font-size:.92rem;line-height:1.5;color:#cbd5e1}
+#status{min-height:1.5em;color:#bfdbfe}
+#answer{font-size:1.4rem;font-weight:800;margin:12px 0;color:#86efac}
+#preview{display:none;max-width:100%;max-height:360px;margin-top:12px;border-radius:12px}
+.pill{display:inline-block;background:#334155;border-radius:99px;padding:4px 9px;font-size:.78rem;color:#cbd5e1}
+a{color:#93c5fd}
+</style>
+</head>
+<body>
+<main>
+<h1>Stockfish Vision</h1>
+<p class="sub">Online chess mode · Chess.com + Lichess · spoken best move</p>
+
+<section class="panel">
+  <span class="pill">1 · Position input</span>
+  <h2>Load your chess position</h2>
+  <p class="note">The most reliable way to send a position is FEN. A screenshot can be attached for reference, but this version does not automatically read pieces from the image yet.</p>
+  <label for="fen">Paste FEN</label>
+  <textarea id="fen" spellcheck="false" placeholder="Example: rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1">rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1</textarea>
+  <label for="shot">Optional screenshot (preview only)</label>
+  <input id="shot" type="file" accept="image/*">
+  <img id="preview" alt="Uploaded chess screenshot preview">
+  <p class="note"><b>Chess.com:</b> open the game's Share menu, choose PGN, and copy the FEN shown above the PGN. <a href="https://support.chess.com/en/articles/8598397-what-are-pgn-fen" target="_blank" rel="noopener">Chess.com FEN instructions</a>.</p>
+  <p class="note"><b>Lichess:</b> open the position in Analysis and use the FEN export/copy option, then paste it above.</p>
+</section>
+
+<section class="panel">
+  <span class="pill">2 · Stockfish</span>
+  <h2>Find the best move</h2>
+  <label for="depth">Search depth</label>
+  <select id="depth">
+    <option value="10">10 · quick test</option>
+    <option value="12" selected>12 · recommended</option>
+    <option value="15">15 · slower / deeper</option>
+  </select>
+  <button id="analyze">Analyze position</button>
+  <p id="status" class="note" aria-live="polite">Engine has not started yet. First analysis may take a little while to download the engine.</p>
+  <div id="answer" aria-live="polite"></div>
+  <button id="speak" class="secondary" disabled>Speak best move</button>
+</section>
+
+<section class="panel">
+  <span class="pill">3 · Ray-Ban audio</span>
+  <h2>Audio output</h2>
+  <p class="note">Connect your Ray-Ban Meta glasses to your iPhone over Bluetooth. Spoken output uses the iPhone's selected audio route. Tap Speak best move after analysis.</p>
+  <button id="audioTest" class="secondary">Test glasses audio</button>
+  <p id="audioStatus" class="note">Ready for audio test.</p>
+</section>
+
+<section class="panel">
+  <h2>What's included in this version?</h2>
+  <ul class="note">
+    <li>FEN position input for Chess.com and Lichess positions.</li>
+    <li>Stockfish 19 Lite single-threaded browser engine.</li>
+    <li>Best-move announcement through your selected audio output.</li>
+    <li>Screenshot attachment for reference only; automatic screenshot recognition is not implemented yet.</li>
+  </ul>
+  <p class="note">Use for practice, puzzles, and games where outside assistance is allowed—not for cheating in rated games or events that prohibit engine help.</p>
+</section>
+</main>
+<script>
+const fenEl=document.getElementById('fen');
+const statusEl=document.getElementById('status');
+const answerEl=document.getElementById('answer');
+const analyzeBtn=document.getElementById('analyze');
+const speakBtn=document.getElementById('speak');
+let worker=null, engineReady=false, pendingFen='', bestMoveText='', bestMoveUci='';
+
+document.getElementById('shot').addEventListener('change',e=>{
+  const file=e.target.files&&e.target.files[0];
+  const img=document.getElementById('preview');
+  if(!file){img.style.display='none';return;}
+  if(!file.type.startsWith('image/')){statusEl.textContent='Please choose an image file.';return;}
+  img.src=URL.createObjectURL(file);img.style.display='block';
+});
+
+function validFen(fen){
+  const p=fen.trim().split(/\s+/);
+  if(p.length!==6)return false;
+  const rows=p[0].split('/');
+  if(rows.length!==8)return false;
+  const validPieces='prnbqkPRNBQK';
+  for(const row of rows){
+    let count=0;
+    for(const c of row){
+      if(/[1-8]/.test(c))count+=Number(c);
+      else if(validPieces.includes(c))count++;
+      else return false;
+    }
+    if(count!==8)return false;
+  }
+  return (p[1]==='w'||p[1]==='b') && /^(-|K?Q?k?q?)$/.test(p[2]) && /^(-|[a-h][36])$/.test(p[3]);
+}
+function squareName(file,rank){return String.fromCharCode(97+file)+(rank+1);}
+function describeMove(uci,fen){
+  if(!uci||uci==='(none)'||uci==='0000')return 'No legal move found';
+  const from=uci.slice(0,2),to=uci.slice(2,4),promo=uci[4];
+  const placement=fen.trim().split(/\s+/)[0].split('/');
+  const file=from.charCodeAt(0)-97, rank=Number(from[1])-1;
+  const row=placement[7-rank];
+  let idx=0,piece='';
+  for(const c of row){
+    if(/[1-8]/.test(c))idx+=Number(c);
+    else {if(idx===file){piece=c;break;}idx++;}
+  }
+  const names={p:'Pawn',n:'Knight',b:'Bishop',r:'Rook',q:'Queen',k:'King'};
+  const pieceName=names[piece.toLowerCase()]||'Piece';
+  const target=to;
+  if(piece.toLowerCase()==='k' && Math.abs(to.charCodeAt(0)-from.charCodeAt(0))===2)
+    return to.charCodeAt(0)>from.charCodeAt(0)?'Castle kingside':'Castle queenside';
+  if(promo)return `${pieceName} to ${target}, promote to ${names[promo.toLowerCase()]||'Queen'}`;
+  if(piece.toLowerCase()==='p')return `${from[0]===to[0]?'Pawn to':'Pawn takes on'} ${target}`;
+  return `${pieceName} to ${target}`;
+}
+function startEngine(){
+  if(worker)return;
+  statusEl.textContent='Loading Stockfish engine…';
+  try{
+    worker=new Worker('./engine-worker.js');
+    worker.onmessage=e=>{
+      const line=String(e.data||'');
+      if(line==='uciok'){worker.postMessage('isready');return;}
+      if(line==='readyok'){
+        engineReady=true;
+        statusEl.textContent='Stockfish is ready.';
+        if(pendingFen) runSearch(pendingFen);
+        return;
+      }
+      if(line.startsWith('info depth')){statusEl.textContent=line.split(' pv ')[0];return;}
+      if(line.startsWith('bestmove')){
+        bestMoveUci=line.split(/\s+/)[1];
+        bestMoveText=describeMove(bestMoveUci,window.currentFen);
+        answerEl.textContent=bestMoveText;
+        statusEl.textContent='Analysis complete.';
+        speakBtn.disabled=false;analyzeBtn.disabled=false;
+      }
+    };
+    worker.onerror=()=>{statusEl.textContent='Could not load Stockfish. Check your internet connection, then refresh the page.';analyzeBtn.disabled=false;};
+    worker.postMessage('uci');
+  }catch(err){statusEl.textContent='Engine error: '+err.message;}
+}
+function runSearch(fen){
+  if(!worker||!engineReady)return;
+  pendingFen='';
+  worker.postMessage('position fen '+fen);
+  worker.postMessage('go depth '+document.getElementById('depth').value);
+}
+analyzeBtn.addEventListener('click',()=>{
+  const fen=fenEl.value.trim();
+  if(!validFen(fen)){statusEl.textContent='That FEN does not look valid. Please copy the complete FEN, including whose turn it is.';return;}
+  window.currentFen=fen;
+  answerEl.textContent='';bestMoveText='';bestMoveUci='';speakBtn.disabled=true;
+  analyzeBtn.disabled=true;
+  pendingFen=fen;
+  if(!worker) startEngine();
+  if(engineReady) runSearch(fen);
+  else statusEl.textContent='Starting Stockfish and preparing your position…';
+});
+speakBtn.addEventListener('click',()=>{
+  if(!bestMoveText||!('speechSynthesis'in window))return;
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(bestMoveText);
+  u.rate=0.9;
+  speechSynthesis.speak(u);
+  document.getElementById('audioStatus').textContent='Speaking: '+bestMoveText;
+});
+document.getElementById('audioTest').addEventListener('click',()=>{
+  if(!('speechSynthesis'in window)){document.getElementById('audioStatus').textContent='Speech is not supported in this browser.';return;}
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance('Stockfish Vision audio test. Knight to f three.');
+  u.rate=0.95;speechSynthesis.speak(u);
+  document.getElementById('audioStatus').textContent='Playing audio test. Make sure your glasses are selected as the iPhone audio output.';
+});
+</script>
+</body>
+</html>
