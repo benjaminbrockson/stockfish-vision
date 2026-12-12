@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111827">
+<title>Stockfish Vision — Prototype</title>
+<style>
+  :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #111827; color: #f9fafb; padding: 22px; }
+  main { max-width: 720px; margin: 0 auto; }
+  h1 { margin: 0 0 6px; font-size: 1.8rem; }
+  .sub { color: #cbd5e1; margin: 0 0 22px; }
+  .panel { background: #1f2937; border: 1px solid #374151; border-radius: 16px; padding: 16px; margin: 14px 0; }
+  video { display: block; width: 100%; aspect-ratio: 4/3; object-fit: cover; background: #030712; border-radius: 12px; }
+  button { border: 0; border-radius: 12px; padding: 13px 16px; margin: 8px 8px 0 0; background: #2563eb; color: white; font-size: 1rem; font-weight: 650; }
+  button.secondary { background: #475569; }
+  button:disabled { opacity: .45; }
+  #status { color: #bfdbfe; min-height: 1.5em; }
+  .note { color: #cbd5e1; font-size: .92rem; line-height: 1.5; }
+  .ok { color: #86efac; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Stockfish Vision</h1>
+  <p class="sub">Prototype 1 · Camera and audio check</p>
+
+  <section class="panel">
+    <h2>1. Chessboard camera</h2>
+    <video id="camera" autoplay playsinline muted></video>
+    <button id="start">Start camera</button>
+    <button id="stop" class="secondary" disabled>Stop camera</button>
+    <p id="cameraStatus" class="note">Camera is off. Tap “Start camera” and allow Safari access.</p>
+  </section>
+
+  <section class="panel">
+    <h2>2. Ray-Ban audio test</h2>
+    <p class="note">Connect your Ray-Bans to your iPhone over Bluetooth, then tap the button. The iPhone will speak a short test phrase through its current audio output.</p>
+    <button id="speak">Test spoken move</button>
+    <p id="audioStatus" class="note" aria-live="polite">Waiting for audio test.</p>
+  </section>
+
+  <section class="panel">
+    <h2>What this version does</h2>
+    <p class="note">This prototype checks camera permission and spoken audio. It does not yet identify chess pieces or calculate moves. Those are the next build stages.</p>
+    <p class="note">Use this as a practice/training assistant, not during rated games or events where outside assistance is prohibited.</p>
+  </section>
+</main>
+<script>
+const video = document.getElementById('camera');
+const startBtn = document.getElementById('start');
+const stopBtn = document.getElementById('stop');
+const cameraStatus = document.getElementById('cameraStatus');
+const audioStatus = document.getElementById('audioStatus');
+let stream = null;
+
+startBtn.addEventListener('click', async () => {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    cameraStatus.textContent = 'Camera access is unavailable here. Open this page in Safari over HTTPS.';
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } },
+      audio: false
+    });
+    video.srcObject = stream;
+    await video.play();
+    cameraStatus.textContent = 'Camera is on. Point your iPhone at the chessboard.';
+    cameraStatus.className = 'note ok';
+    startBtn.disabled = true;
+    stopBtn.disabled = false;
+  } catch (err) {
+    cameraStatus.textContent = 'Could not start camera: ' + (err.message || err.name) + '. Check Safari camera permission.';
+  }
+});
+
+stopBtn.addEventListener('click', () => {
+  if (stream) stream.getTracks().forEach(track => track.stop());
+  stream = null;
+  video.srcObject = null;
+  cameraStatus.textContent = 'Camera is off.';
+  cameraStatus.className = 'note';
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+});
+
+document.getElementById('speak').addEventListener('click', () => {
+  if (!('speechSynthesis' in window)) {
+    audioStatus.textContent = 'Speech output is not supported in this browser.';
+    return;
+  }
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance('Knight to f three.');
+  utterance.rate = 0.95;
+  utterance.pitch = 1;
+  utterance.onstart = () => audioStatus.textContent = 'Speaking: “Knight to f3.”';
+  utterance.onend = () => audioStatus.textContent = 'Audio test finished. If you heard it in your glasses, the audio route works.';
+  utterance.onerror = () => audioStatus.textContent = 'Speech could not play. Check iPhone volume and Bluetooth audio output.';
+  window.speechSynthesis.speak(utterance);
+});
+</script>
+</body>
+</html>
