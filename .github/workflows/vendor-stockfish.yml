@@ -1,4 +1,4 @@
-name: Vendor Stockfish engine
+name: Vendor Stockfish and chessboard recognition
 on:
   push:
     branches: [main]
@@ -18,22 +18,34 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Download Stockfish package
+      - name: Download Stockfish engine
         run: |
           npm pack stockfish@19.0.1
           mkdir -p stockfish
           tar -xzf stockfish-19.0.1.tgz
           cp package/bin/stockfish-19-lite-single.js stockfish/
           cp package/bin/stockfish-19-lite-single.wasm stockfish/
-      - name: Commit engine files
+      - name: Build private, in-browser board recognizer
+        run: |
+          mkdir -p .build vision ort
+          npm install --prefix .build --no-save @scoriiu/fenshot@0.1.8 onnxruntime-web@1.26.0 esbuild
+          cat > .build/entry.js <<'EOF'
+          import { createRecognizer, resolveOrientation, placementToFen } from "@scoriiu/fenshot";
+          window.StockfishVisionVision = { createRecognizer, resolveOrientation, placementToFen };
+          EOF
+          .build/node_modules/.bin/esbuild .build/entry.js --bundle --format=iife --outfile=vision/fenshot.js
+          cp .build/node_modules/@scoriiu/fenshot/model/chess-tiles-v2.onnx vision/
+          cp .build/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs ort/
+          cp .build/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm ort/
+      - name: Commit engine and recognition assets
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add stockfish/
+          git add stockfish/ vision/ ort/
           if git diff --cached --quiet; then
-            echo "Engine files are already current."
+            echo "Engine and recognition assets are already current."
           else
-            git commit -m "Vendor Stockfish browser engine"
+            git commit -m "Vendor Stockfish and private chessboard recognition"
             git pull --rebase origin main
-          git push
+            git push
           fi
