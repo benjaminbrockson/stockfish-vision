@@ -137,7 +137,18 @@ function startEngine(){
   if(worker)return;
   statusEl.textContent='Loading Stockfish engine…';
   try{
-    worker=new Worker('https://cdn.jsdelivr.net/npm/stockfish@19.0.2/bin/stockfish-19-lite-single.js');
+    // A same-origin Blob worker avoids browsers blocking a cross-origin Worker URL.
+    // Module.locateFile points Stockfish's matching WASM download at the CDN.
+    const engineRoot='https://cdn.jsdelivr.net/npm/stockfish@19.0.2/bin/';
+    const workerCode=`
+      self.Module = {
+        locateFile: function(path) { return '${engineRoot}' + path; }
+      };
+      importScripts('${engineRoot}stockfish-19-lite-single.js');
+    `;
+    const workerBlob=new Blob([workerCode],{type:'text/javascript'});
+    const workerUrl=URL.createObjectURL(workerBlob);
+    worker=new Worker(workerUrl);
     worker.onmessage=e=>{
       const line=String(e.data||'');
       if(line==='uciok'){worker.postMessage('isready');return;}
@@ -156,9 +167,18 @@ function startEngine(){
         speakBtn.disabled=false;analyzeBtn.disabled=false;
       }
     };
-    worker.onerror=()=>{statusEl.textContent='Could not load Stockfish. Check your internet connection, then refresh the page.';analyzeBtn.disabled=false;};
+    worker.onerror=(event)=>{
+      const detail=event.message||'The browser blocked or could not load an engine file.';
+      statusEl.textContent='Stockfish could not start: '+detail+' Try again in a moment, or open this page in Chrome.';
+      analyzeBtn.disabled=false;
+      worker=null;engineReady=false;
+    };
+    worker.onmessageerror=()=>{
+      statusEl.textContent='Stockfish sent a message the page could not read. Please refresh and try again.';
+      analyzeBtn.disabled=false;
+    };
     worker.postMessage('uci');
-  }catch(err){statusEl.textContent='Engine error: '+err.message;}
+  }catch(err){statusEl.textContent='Stockfish could not start: '+err.message;analyzeBtn.disabled=false;worker=null;}
 }
 function runSearch(fen){
   if(!worker||!engineReady)return;
